@@ -449,8 +449,7 @@ body {
   align-items: center;
   justify-content: flex-end;
   gap: 5px;
-  max-width: 105px;
-  word-break: break-word;
+  white-space: nowrap;
 }
 
 .chart-header-row {
