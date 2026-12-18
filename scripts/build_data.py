@@ -396,7 +396,7 @@ def build_sirene_stats(communes: list[dict[str, Any]]) -> dict[str, dict[int, di
           ON h.siret = e.siret
          AND h.etat = 'A'
          AND h.date_debut <= MAKE_DATE(a.annee, 12, 31)
-         AND (h.date_fin IS NULL OR h.date_fin > MAKE_DATE(a.annee, 12, 31))
+         AND (h.date_fin IS NULL OR h.date_fin >= MAKE_DATE(a.annee, 12, 31))
         GROUP BY e.code_insee, a.annee;
         """
     )
