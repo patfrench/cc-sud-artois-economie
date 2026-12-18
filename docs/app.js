@@ -461,6 +461,11 @@
     if (bounds.isValid()) {
       state.map.fitBounds(bounds, { padding: [24, 24] });
     }
+
+    setTimeout(() => {
+      state.map.invalidateSize();
+    }, 150);
+    window.addEventListener("resize", () => state.map.invalidateSize());
   }
 
   async function init() {
