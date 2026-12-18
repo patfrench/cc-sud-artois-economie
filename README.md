@@ -46,15 +46,15 @@ python3 scripts/build_data.py --mock
    - `StockEtablissementHistorique.parquet`
    - `StockEtablissementLiensSuccession.parquet` *(optionnel, recommandé pour exclure les simples transferts/reprises)*
 
-   Exemple avec `curl` (liens permanents `object.files.data.gouv.fr`) :
+   Exemple avec `curl` (liens directs `static.data.gouv.fr` issus de l'API `data.gouv.fr`, édition du 1er décembre 2026) :
    ```bash
    mkdir -p data/sirene
    curl -L -o data/sirene/StockEtablissement.parquet \
-     https://object.files.data.gouv.fr/data-pipeline-api/sirene/stock/StockEtablissement_utf8.parquet
+     https://static.data.gouv.fr/resources/base-sirene-des-entreprises-et-de-leurs-etablissements-siren-siret/20261201-075748/stock-stocketablissement-parquet.parquet
    curl -L -o data/sirene/StockEtablissementHistorique.parquet \
-     https://object.files.data.gouv.fr/data-pipeline-api/sirene/stock/StockEtablissementHistorique_utf8.parquet
+     https://static.data.gouv.fr/resources/base-sirene-des-entreprises-et-de-leurs-etablissements-siren-siret/20261201-075940/stock-stocketablissementhistorique-parquet.parquet
    curl -L -o data/sirene/StockEtablissementLiensSuccession.parquet \
-     https://object.files.data.gouv.fr/data-pipeline-api/sirene/stock/StockEtablissementLiensSuccession_utf8.parquet
+     https://static.data.gouv.fr/resources/base-sirene-des-entreprises-et-de-leurs-etablissements-siren-siret/20261201-080115/stock-stocketablissementlienssuccession-parquet.parquet
    ```
 
 2. Lancez le pipeline DuckDB :
