@@ -162,16 +162,15 @@
               <div class="chart-header-row">
                 <h3>Évolution (2000–2025)</h3>
                 <div class="chart-mode-toggle" role="group" aria-label="Mode du graphique communal">
-                  <button id="detail-chart-both" class="mini-toggle active" type="button" title="Établissements actifs et AC annuelle">Actifs &amp; AC</button>
-                  <button id="detail-chart-ratio" class="mini-toggle" type="button" title="AC annuelle divisée par le nombre d'établissements actifs">AC / ent.</button>
+                  <button id="detail-chart-scissors" class="mini-toggle active" type="button" title="Effet ciseaux : entreprises actives vs AC figée en Base 100 (2000 = 100)">Ciseaux</button>
+                  <button id="detail-chart-euro" class="mini-toggle" type="button" title="AC réelle (€) vs AC proportionnelle au poids économique (€)">AC vs éco</button>
+                  <button id="detail-chart-actifs" class="mini-toggle" type="button" title="Nombre brut d'établissements actifs">Actifs</button>
                 </div>
               </div>
               <div class="chart-container">
                 <canvas id="commune-chart"></canvas>
               </div>
-              <p id="detail-ac-chart-note" class="chart-note hidden">
-                Courbe AC à 0 € tant que <code>data/ac_communes.csv</code> n'est pas renseigné.
-              </p>
+              <p id="detail-ac-chart-note" class="chart-note hidden"></p>
             </div>
           </div>
         </div>
@@ -219,16 +218,14 @@
                 <h3>Courbes comparées (2000–2025)</h3>
                 <div class="chart-mode-toggle" role="group" aria-label="Mode du graphique">
                   <button id="chart-mode-abs" class="mini-toggle active" type="button">Actifs</button>
-                  <button id="chart-mode-idx" class="mini-toggle" type="button" title="Ramène chaque commune à 100 en 2000">Base 100</button>
-                  <button id="chart-mode-ac" class="mini-toggle" type="button" title="AC annuelle (€) par établissement actif">AC / ent.</button>
+                  <button id="chart-mode-idx" class="mini-toggle" type="button" title="Base 100 (2000 = 100) avec ligne AC figée à 100">Base 100</button>
+                  <button id="chart-mode-share" class="mini-toggle" type="button" title="Part des entreprises de la CC (%) vs part de l'enveloppe des AC (%)">Parts (%)</button>
                 </div>
               </div>
               <div class="chart-container">
                 <canvas id="compare-chart"></canvas>
               </div>
-              <p id="compare-ac-chart-note" class="chart-note hidden">
-                Renseignez <code>data/ac_communes.csv</code> pour visualiser les écarts d'AC par entreprise.
-              </p>
+              <p id="compare-ac-chart-note" class="chart-note hidden"></p>
             </div>
           </div>
         </div>
@@ -268,6 +265,6 @@
     crossorigin=""
   ></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
-  <script src="app.js?v=5"></script>
+  <script src="app.js?v=6"></script>
 </body>
 </html>
