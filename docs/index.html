@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CC du Sud-Artois — Évolution économique (2000–2025)</title>
+
+  <!-- Leaflet CSS -->
+  <link
+    rel="stylesheet"
+    href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+    integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
+    crossorigin=""
+  />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Bandeau supérieur -->
+    <header class="topbar">
+      <div class="topbar-brand">
+        <div class="brand-title-row">
+          <h1>CC du Sud-Artois</h1>
+          <span id="data-mode-badge" class="badge badge-mock">Chargement…</span>
+        </div>
+        <p class="subtitle">Dynamique des entreprises par commune (2000–2025) &amp; Attribution de Compensation</p>
+      </div>
+
+      <div class="topbar-kpis" aria-label="Totaux CC Sud-Artois pour l'année sélectionnée">
+        <div class="kpi-card">
+          <span class="kpi-label">Actifs (<span class="kpi-year">2025</span>)</span>
+          <strong id="kpi-actifs" class="kpi-value">—</strong>
+        </div>
+        <div class="kpi-card">
+          <span class="kpi-label">Ouvertures</span>
+          <strong id="kpi-ouvertures" class="kpi-value text-green">—</strong>
+        </div>
+        <div class="kpi-card">
+          <span class="kpi-label">Fermetures</span>
+          <strong id="kpi-fermetures" class="kpi-value text-red">—</strong>
+        </div>
+        <div class="kpi-card">
+          <span class="kpi-label">Solde annuel</span>
+          <strong id="kpi-solde" class="kpi-value">—</strong>
+        </div>
+        <div class="kpi-card">
+          <span class="kpi-label">Évol. depuis 2000</span>
+          <strong id="kpi-evol" class="kpi-value">—</strong>
+        </div>
+      </div>
+
+      <div class="topbar-controls">
+        <label for="metric-select" class="control-label">Indicateur carte</label>
+        <select id="metric-select" class="metric-select">
+          <option value="solde">Solde annuel (ouvertures − fermetures)</option>
+          <option value="actifs">Nombre d'établissements actifs</option>
+          <option value="evolution">Évolution nette depuis 2000</option>
+          <option value="evolution_pct">Évolution depuis 2000 (%)</option>
+          <option value="ac_ratio">AC (€) par entreprise active</option>
+        </select>
+      </div>
+    </header>
+
+    <!-- Zone principale : carte + panneau latéral -->
+    <main class="workspace">
+      <div class="map-wrapper">
+        <div id="map" role="region" aria-label="Carte interactive de la CC du Sud-Artois"></div>
+
+        <!-- Alerte si AC non renseignée -->
+        <div id="ac-notice" class="map-notice hidden">
+          Les montants d'Attribution de Compensation ne sont pas encore renseignés dans
+          <code>data/ac_communes.csv</code> (tous à 0 €).
+        </div>
+
+        <!-- Légende dynamique -->
+        <aside id="legend" class="legend-card" aria-label="Légende de la carte"></aside>
+      </div>
+
+      <!-- Panneau latéral de détail communal -->
+      <aside id="detail-panel" class="detail-panel">
+        <div id="detail-empty" class="detail-empty">
+          <div class="empty-icon">🗺️</div>
+          <h2>Sélectionnez une commune</h2>
+          <p>
+            Cliquez sur une commune de la carte pour consulter le détail de sa
+            dynamique économique entre 2000 et 2025 ainsi que son ratio
+            d'Attribution de Compensation.
+          </p>
+        </div>
+
+        <div id="detail-content" class="detail-content hidden">
+          <div class="detail-header">
+            <div>
+              <h2 id="detail-nom">—</h2>
+              <p id="detail-meta" class="detail-meta">Code INSEE — · — hab.</p>
+            </div>
+            <button id="detail-close" class="btn-icon" title="Fermer le panneau" aria-label="Fermer">✕</button>
+          </div>
+
+          <div class="detail-year-banner">
+            Année affichée : <strong id="detail-year">2025</strong>
+          </div>
+
+          <div class="detail-grid">
+            <div class="stat-box">
+              <span class="stat-label">Établissements actifs</span>
+              <strong id="stat-actifs" class="stat-value">—</strong>
+            </div>
+            <div class="stat-box">
+              <span class="stat-label">Solde annuel</span>
+              <strong id="stat-solde" class="stat-value">—</strong>
+            </div>
+            <div class="stat-box">
+              <span class="stat-label">Ouvertures</span>
+              <strong id="stat-ouvertures" class="stat-value text-green">—</strong>
+            </div>
+            <div class="stat-box">
+              <span class="stat-label">Fermetures</span>
+              <strong id="stat-fermetures" class="stat-value text-red">—</strong>
+            </div>
+            <div class="stat-box stat-box-wide">
+              <span class="stat-label">Évolution depuis 2000</span>
+              <strong id="stat-evol" class="stat-value">—</strong>
+            </div>
+          </div>
+
+          <div class="ac-box">
+            <h3>Attribution de Compensation (AC)</h3>
+            <div id="ac-values" class="ac-values">
+              <div>
+                <span>Montant annuel :</span>
+                <strong id="stat-ac-total">—</strong>
+              </div>
+              <div>
+                <span>Ratio / entreprise active :</span>
+                <strong id="stat-ac-ratio">—</strong>
+              </div>
+            </div>
+            <p id="ac-missing-msg" class="ac-missing hidden">
+              Non renseignée dans <code>data/ac_communes.csv</code>.
+            </p>
+          </div>
+
+          <div class="chart-box">
+            <h3>Évolution des établissements actifs (2000–2025)</h3>
+            <div class="chart-container">
+              <canvas id="commune-chart"></canvas>
+            </div>
+          </div>
+        </div>
+      </aside>
+    </main>
+
+    <!-- Curseur temporel fixé en bas -->
+    <footer class="timeline-bar">
+      <button id="play-btn" class="play-btn" type="button" aria-label="Lire ou mettre en pause l'animation">
+        <span id="play-icon">▶</span>
+        <span id="play-label">Lecture</span>
+      </button>
+
+      <div class="slider-group">
+        <div class="slider-bounds">
+          <span>2000</span>
+          <span class="year-pill" id="selected-year-display">2025</span>
+          <span>2025</span>
+        </div>
+        <input
+          id="year-slider"
+          type="range"
+          min="2000"
+          max="2025"
+          step="1"
+          value="2025"
+          aria-label="Sélectionner une année entre 2000 et 2025"
+        />
+      </div>
+    </footer>
+  </div>
+
+  <!-- Leaflet & Chart.js CDN -->
+  <script
+    src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+    integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="
+    crossorigin=""
+  ></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

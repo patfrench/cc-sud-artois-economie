@@ -1,0 +1,15 @@
+# Fichiers bruts Sirene (Parquet / CSV / ZIP de plusieurs Go)
+data/sirene/
+*.parquet
+*.parquet.*
+*.zip
+data/*.csv.gz
+
+# Environnements Python et caches
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.DS_Store
+Thumbs.db
