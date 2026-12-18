@@ -1,10 +1,16 @@
 (() => {
   "use strict";
 
+  const MAX_COMPARE = 3;
+  const COMPARE_COLORS = ["#1d4ed8", "#d97706", "#7c3aed"];
+
   const state = {
     year: 2025,
     metric: "solde",
+    panelMode: "detail", // "detail" | "compare"
     selectedCode: null,
+    compareCodes: [],
+    compareChartMode: "abs", // "abs" | "idx"
     playing: false,
     playTimer: null,
     geojson: null,
@@ -15,6 +21,7 @@
     markersByCode: new Map(),
     polygonsByCode: new Map(),
     chart: null,
+    compareChart: null,
   };
 
   const els = {
@@ -27,12 +34,20 @@
     metricSelect: document.getElementById("metric-select"),
     acNotice: document.getElementById("ac-notice"),
     legend: document.getElementById("legend"),
+    // Onglets panneau
+    tabDetail: document.getElementById("tab-detail"),
+    tabCompare: document.getElementById("tab-compare"),
+    compareCountBadge: document.getElementById("compare-count-badge"),
+    viewDetail: document.getElementById("view-detail"),
+    viewCompare: document.getElementById("view-compare"),
+    // Vue détail
     detailEmpty: document.getElementById("detail-empty"),
     detailContent: document.getElementById("detail-content"),
     detailNom: document.getElementById("detail-nom"),
     detailMeta: document.getElementById("detail-meta"),
     detailYear: document.getElementById("detail-year"),
     detailClose: document.getElementById("detail-close"),
+    btnAddToCompare: document.getElementById("btn-add-to-compare"),
     statActifs: document.getElementById("stat-actifs"),
     statSolde: document.getElementById("stat-solde"),
     statOuvertures: document.getElementById("stat-ouvertures"),
@@ -41,12 +56,27 @@
     statAcTotal: document.getElementById("stat-ac-total"),
     statAcRatio: document.getElementById("stat-ac-ratio"),
     acMissingMsg: document.getElementById("ac-missing-msg"),
+    chartCanvas: document.getElementById("commune-chart"),
+    // Vue comparaison
+    compareClear: document.getElementById("compare-clear"),
+    compareChips: document.getElementById("compare-chips"),
+    comparePickerRow: document.getElementById("compare-picker-row"),
+    compareSelect: document.getElementById("compare-select"),
+    compareLimitMsg: document.getElementById("compare-limit-msg"),
+    compareEmpty: document.getElementById("compare-empty"),
+    compareResults: document.getElementById("compare-results"),
+    compareYear: document.getElementById("compare-year"),
+    compareThead: document.getElementById("compare-thead"),
+    compareTbody: document.getElementById("compare-tbody"),
+    chartModeAbs: document.getElementById("chart-mode-abs"),
+    chartModeIdx: document.getElementById("chart-mode-idx"),
+    compareChartCanvas: document.getElementById("compare-chart"),
+    // Timeline
     yearSlider: document.getElementById("year-slider"),
     yearDisplay: document.getElementById("selected-year-display"),
     playBtn: document.getElementById("play-btn"),
     playIcon: document.getElementById("play-icon"),
     playLabel: document.getElementById("play-label"),
-    chartCanvas: document.getElementById("commune-chart"),
   };
 
   function fmtInt(n) {
@@ -121,7 +151,6 @@
       return "#94a3b8";
     }
 
-    // Échelles divergentes rouge -> gris -> vert (solde, évolution, évolution %)
     const thresholdHigh = metric === "evolution_pct" ? 25 : metric === "evolution" ? 10 : 3;
     const thresholdLow = metric === "evolution_pct" ? 5 : metric === "evolution" ? 2 : 1;
 
@@ -254,15 +283,36 @@
     const showAcNotice = state.metric === "ac_ratio" && !state.data.meta.has_ac;
     els.acNotice.classList.toggle("hidden", !showAcNotice);
 
+    const compareMode = state.panelMode === "compare";
+
     state.polygonsByCode.forEach((layer, code) => {
       const val = getMetricValue(code, state.year, state.metric);
       const color = getMetricColor(val, state.metric);
-      const isSelected = state.selectedCode === code;
+      const cmpIdx = state.compareCodes.indexOf(code);
+      const isCompared = compareMode && cmpIdx !== -1;
+      const isSelected = !compareMode && state.selectedCode === code;
+
+      let strokeColor = "#475569";
+      let weight = 1;
+      let fillOpacity = 0.18;
+
+      if (isCompared) {
+        strokeColor = COMPARE_COLORS[cmpIdx];
+        weight = 3;
+        fillOpacity = 0.34;
+        layer.bringToFront();
+      } else if (isSelected) {
+        strokeColor = "#0f172a";
+        weight = 2.5;
+        fillOpacity = 0.35;
+        layer.bringToFront();
+      }
+
       layer.setStyle({
-        color: isSelected ? "#0f172a" : "#475569",
-        weight: isSelected ? 2.5 : 1,
+        color: strokeColor,
+        weight,
         fillColor: color,
-        fillOpacity: isSelected ? 0.35 : 0.18,
+        fillOpacity,
       });
     });
 
@@ -270,11 +320,15 @@
       const val = getMetricValue(code, state.year, state.metric);
       const color = getMetricColor(val, state.metric);
       const radius = getMarkerRadius(code, state.year, state.metric);
+      const cmpIdx = state.compareCodes.indexOf(code);
+      const isCompared = compareMode && cmpIdx !== -1;
+      const isSelected = !compareMode && state.selectedCode === code;
+
       marker.setStyle({
         radius,
         fillColor: color,
-        color: state.selectedCode === code ? "#0f172a" : "#ffffff",
-        weight: state.selectedCode === code ? 2.5 : 1.5,
+        color: isCompared ? COMPARE_COLORS[cmpIdx] : isSelected ? "#0f172a" : "#ffffff",
+        weight: isCompared ? 3 : isSelected ? 2.5 : 1.5,
         fillOpacity: 0.9,
       });
       marker.setTooltipContent(formatMetricTooltip(code, state.year, state.metric));
@@ -359,6 +413,18 @@
     els.detailMeta.textContent = `Code INSEE ${state.selectedCode} · ${fmtInt(c.population || 0)} hab.`;
     els.detailYear.textContent = state.year;
 
+    const inCompare = state.compareCodes.includes(state.selectedCode);
+    if (inCompare) {
+      els.btnAddToCompare.textContent = `Voir dans le comparateur (${state.compareCodes.length}/${MAX_COMPARE})`;
+      els.btnAddToCompare.classList.add("is-added");
+    } else if (state.compareCodes.length >= MAX_COMPARE) {
+      els.btnAddToCompare.textContent = `Comparateur plein (${MAX_COMPARE}/${MAX_COMPARE}) — Ouvrir`;
+      els.btnAddToCompare.classList.add("is-added");
+    } else {
+      els.btnAddToCompare.textContent = "+ Comparer cette commune";
+      els.btnAddToCompare.classList.remove("is-added");
+    }
+
     els.statActifs.textContent = fmtInt(st.a);
     els.statSolde.textContent = fmtSigned(st.s);
     els.statSolde.className = `stat-value ${st.s > 0 ? "text-green" : st.s < 0 ? "text-red" : ""}`;
@@ -378,13 +444,253 @@
       els.acMissingMsg.classList.remove("hidden");
     }
 
-    renderCommuneChart(state.selectedCode);
+    if (state.panelMode === "detail") {
+      renderCommuneChart(state.selectedCode);
+    }
   }
 
-  function selectCommune(code) {
-    state.selectedCode = code;
-    updateMapStyles();
+  function populateCompareSelect() {
+    const sorted = Object.entries(state.data.communes).sort((a, b) =>
+      a[1].nom.localeCompare(b[1].nom, "fr")
+    );
+    const options = ['<option value="">+ Ajouter une commune…</option>'];
+    for (const [code, c] of sorted) {
+      if (state.compareCodes.includes(code)) continue;
+      options.push(`<option value="${code}">${c.nom}</option>`);
+    }
+    els.compareSelect.innerHTML = options.join("");
+  }
+
+  function renderCompareChart() {
+    const years = state.data.meta.annees;
+    const isIdx = state.compareChartMode === "idx";
+
+    const datasets = state.compareCodes.map((code, idx) => {
+      const c = state.data.communes[code];
+      const base = c.series["2000"].a || 1;
+      const color = COMPARE_COLORS[idx];
+      const series = years.map((y) => {
+        const val = c.series[String(y)].a;
+        return isIdx ? Math.round((val / base) * 1000) / 10 : val;
+      });
+      return {
+        label: c.nom,
+        data: series,
+        borderColor: color,
+        backgroundColor: color,
+        fill: false,
+        tension: 0.25,
+        pointRadius: years.map((y) => (y === state.year ? 5.5 : 2)),
+        pointBackgroundColor: color,
+        borderWidth: 2.2,
+      };
+    });
+
+    if (state.compareChart) {
+      state.compareChart.data.labels = years;
+      state.compareChart.data.datasets = datasets;
+      state.compareChart.options.scales.y.beginAtZero = !isIdx;
+      state.compareChart.update("none");
+      return;
+    }
+
+    state.compareChart = new Chart(els.compareChartCanvas, {
+      type: "line",
+      data: { labels: years, datasets },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        interaction: { mode: "index", intersect: false },
+        plugins: {
+          legend: {
+            position: "bottom",
+            labels: { boxWidth: 10, font: { size: 11 } },
+          },
+          tooltip: {
+            callbacks: {
+              label: (ctx) =>
+                state.compareChartMode === "idx"
+                  ? `${ctx.dataset.label} : indice ${ctx.parsed.y}`
+                  : `${ctx.dataset.label} : ${ctx.parsed.y} actifs`,
+            },
+          },
+        },
+        scales: {
+          x: { ticks: { maxTicksLimit: 7, font: { size: 11 } } },
+          y: {
+            beginAtZero: !isIdx,
+            ticks: { precision: 0, font: { size: 11 } },
+          },
+        },
+      },
+    });
+  }
+
+  function updateComparePanel() {
+    const count = state.compareCodes.length;
+    els.compareCountBadge.textContent = `${count}/${MAX_COMPARE}`;
+    els.compareClear.classList.toggle("hidden", count === 0);
+
+    // Chips
+    els.compareChips.innerHTML = state.compareCodes
+      .map((code, idx) => {
+        const c = state.data.communes[code];
+        const color = COMPARE_COLORS[idx];
+        return `
+          <span class="compare-chip" style="border-color:${color}">
+            <span class="chip-dot" style="background:${color}"></span>
+            <span>${c.nom}</span>
+            <button class="chip-remove" type="button" data-code="${code}" title="Retirer ${c.nom}" aria-label="Retirer ${c.nom}">✕</button>
+          </span>`;
+      })
+      .join("");
+
+    els.compareChips.querySelectorAll(".chip-remove").forEach((btn) => {
+      btn.addEventListener("click", () => removeCompareCommune(btn.dataset.code));
+    });
+
+    const isFull = count >= MAX_COMPARE;
+    els.comparePickerRow.classList.toggle("hidden", isFull);
+    els.compareLimitMsg.classList.toggle("hidden", !isFull);
+    if (!isFull) {
+      populateCompareSelect();
+    }
+
+    const ready = count >= 2;
+    els.compareEmpty.classList.toggle("hidden", ready);
+    els.compareResults.classList.toggle("hidden", !ready);
+
+    if (!ready) return;
+
+    els.compareYear.textContent = state.year;
+
+    // En-tête du tableau
+    els.compareThead.innerHTML =
+      `<tr><th>Indicateur</th>` +
+      state.compareCodes
+        .map((code, idx) => {
+          const c = state.data.communes[code];
+          const color = COMPARE_COLORS[idx];
+          return `<th><span class="th-commune"><span class="chip-dot" style="background:${color}"></span>${c.nom}</span></th>`;
+        })
+        .join("") +
+      `</tr>`;
+
+    const statsList = state.compareCodes.map((code) => ({
+      commune: state.data.communes[code],
+      st: getCommuneYearStats(code, state.year),
+    }));
+
+    const rows = [
+      {
+        label: `Actifs (${state.year})`,
+        cells: statsList.map(({ st }) => `<strong>${fmtInt(st.a)}</strong>`),
+      },
+      {
+        label: "Ouvertures",
+        cells: statsList.map(({ st }) => `<span class="text-green">+${fmtInt(st.o)}</span>`),
+      },
+      {
+        label: "Fermetures",
+        cells: statsList.map(({ st }) => `<span class="text-red">−${fmtInt(st.f)}</span>`),
+      },
+      {
+        label: "Solde annuel",
+        cells: statsList.map(({ st }) => {
+          const cls = st.s > 0 ? "text-green" : st.s < 0 ? "text-red" : "";
+          return `<strong class="${cls}">${fmtSigned(st.s)}</strong>`;
+        }),
+      },
+      {
+        label: "Évol. 2000 (net)",
+        cells: statsList.map(({ st }) => {
+          const cls = st.e > 0 ? "text-green" : st.e < 0 ? "text-red" : "";
+          return `<strong class="${cls}">${fmtSigned(st.e)}</strong>`;
+        }),
+      },
+      {
+        label: "Évol. 2000 (%)",
+        cells: statsList.map(({ st }) => {
+          const cls = st.evolPct > 0 ? "text-green" : st.evolPct < 0 ? "text-red" : "";
+          return `<strong class="${cls}">${fmtSigned(st.evolPct)} %</strong>`;
+        }),
+      },
+      {
+        label: "Population",
+        cells: statsList.map(({ commune }) => fmtInt(commune.population || 0)),
+      },
+      {
+        label: "AC annuelle",
+        cells: statsList.map(({ st }) => (st.acEuros !== 0 ? fmtEuro(st.acEuros) : "0 €")),
+      },
+      {
+        label: "AC / entreprise",
+        cells: statsList.map(({ st }) => (st.acRatio !== null ? fmtEuro(st.acRatio) : "—")),
+      },
+    ];
+
+    els.compareTbody.innerHTML = rows
+      .map(
+        (r) =>
+          `<tr><td>${r.label}</td>${r.cells.map((cell) => `<td>${cell}</td>`).join("")}</tr>`
+      )
+      .join("");
+
+    if (state.panelMode === "compare") {
+      renderCompareChart();
+    }
+  }
+
+  function addCompareCommune(code) {
+    if (!code || state.compareCodes.includes(code)) return;
+    if (state.compareCodes.length >= MAX_COMPARE) return;
+    state.compareCodes.push(code);
+    updateComparePanel();
     updateDetailPanel();
+    updateMapStyles();
+  }
+
+  function removeCompareCommune(code) {
+    state.compareCodes = state.compareCodes.filter((c) => c !== code);
+    updateComparePanel();
+    updateDetailPanel();
+    updateMapStyles();
+  }
+
+  function toggleCompareCommune(code) {
+    if (state.compareCodes.includes(code)) {
+      removeCompareCommune(code);
+    } else {
+      addCompareCommune(code);
+    }
+  }
+
+  function setPanelMode(mode) {
+    state.panelMode = mode;
+    const isCompare = mode === "compare";
+    els.tabDetail.classList.toggle("active", !isCompare);
+    els.tabDetail.setAttribute("aria-selected", String(!isCompare));
+    els.tabCompare.classList.toggle("active", isCompare);
+    els.tabCompare.setAttribute("aria-selected", String(isCompare));
+    els.viewDetail.classList.toggle("hidden", isCompare);
+    els.viewCompare.classList.toggle("hidden", !isCompare);
+
+    updateMapStyles();
+    if (isCompare) {
+      updateComparePanel();
+    } else {
+      updateDetailPanel();
+    }
+  }
+
+  function handleCommuneClick(code) {
+    if (state.panelMode === "compare") {
+      toggleCompareCommune(code);
+    } else {
+      state.selectedCode = code;
+      updateMapStyles();
+      updateDetailPanel();
+    }
   }
 
   function setYear(year) {
@@ -394,6 +700,9 @@
     updateKPIs();
     updateMapStyles();
     updateDetailPanel();
+    if (state.compareCodes.length >= 2) {
+      updateComparePanel();
+    }
   }
 
   function stopPlayback() {
@@ -440,7 +749,7 @@
       onEachFeature: (feature, layer) => {
         const code = feature.properties.code;
         state.polygonsByCode.set(code, layer);
-        layer.on("click", () => selectCommune(code));
+        layer.on("click", () => handleCommuneClick(code));
       },
     }).addTo(state.map);
 
@@ -452,7 +761,7 @@
         fillOpacity: 0.9,
       });
       marker.bindTooltip("", { direction: "top", offset: [0, -6] });
-      marker.on("click", () => selectCommune(code));
+      marker.on("click", () => handleCommuneClick(code));
       marker.addTo(state.markerLayer);
       state.markersByCode.set(code, marker);
     }
@@ -486,6 +795,7 @@
     }
 
     initMap();
+    populateCompareSelect();
     setYear(2025);
 
     els.metricSelect.addEventListener("change", (e) => {
@@ -504,6 +814,44 @@
       state.selectedCode = null;
       updateMapStyles();
       updateDetailPanel();
+    });
+
+    els.tabDetail.addEventListener("click", () => setPanelMode("detail"));
+    els.tabCompare.addEventListener("click", () => setPanelMode("compare"));
+
+    els.btnAddToCompare.addEventListener("click", () => {
+      if (state.selectedCode && !state.compareCodes.includes(state.selectedCode)) {
+        addCompareCommune(state.selectedCode);
+      }
+      setPanelMode("compare");
+    });
+
+    els.compareSelect.addEventListener("change", (e) => {
+      if (e.target.value) {
+        addCompareCommune(e.target.value);
+        e.target.value = "";
+      }
+    });
+
+    els.compareClear.addEventListener("click", () => {
+      state.compareCodes = [];
+      updateComparePanel();
+      updateDetailPanel();
+      updateMapStyles();
+    });
+
+    els.chartModeAbs.addEventListener("click", () => {
+      state.compareChartMode = "abs";
+      els.chartModeAbs.classList.add("active");
+      els.chartModeIdx.classList.remove("active");
+      if (state.compareCodes.length >= 2) renderCompareChart();
+    });
+
+    els.chartModeIdx.addEventListener("click", () => {
+      state.compareChartMode = "idx";
+      els.chartModeIdx.classList.add("active");
+      els.chartModeAbs.classList.remove("active");
+      if (state.compareCodes.length >= 2) renderCompareChart();
     });
   }
 
