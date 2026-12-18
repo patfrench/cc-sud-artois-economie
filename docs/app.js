@@ -6,7 +6,7 @@
 
   const state = {
     year: 2025,
-    metric: "solde",
+    metric: "actifs",
     panelMode: "detail", // "detail" | "compare"
     selectedCode: null,
     compareCodes: [],
