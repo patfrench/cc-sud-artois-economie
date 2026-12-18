@@ -489,6 +489,12 @@ body {
   color: #fff;
 }
 
+.chart-note {
+  margin: 6px 0 0;
+  font-size: 0.74rem;
+  color: var(--text-muted);
+}
+
 .detail-empty {
   margin: auto;
   text-align: center;
