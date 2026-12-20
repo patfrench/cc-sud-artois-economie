@@ -12,10 +12,18 @@
     integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
     crossorigin=""
   />
-  <link rel="stylesheet" href="style.css?v=8" />
+  <link rel="stylesheet" href="style.css?v=9" />
 </head>
 <body>
   <div class="app-shell">
+    <!-- Barre de navigation principale -->
+    <nav class="app-nav" aria-label="Navigation des pages">
+      <div class="app-nav-inner">
+        <a href="index.html" class="app-nav-btn active">🗺️ 1. Carte &amp; Entreprises</a>
+        <a href="finances.html" class="app-nav-btn">💶 2. AC &amp; Travaux</a>
+      </div>
+    </nav>
+
     <!-- Bandeau supérieur -->
     <header class="topbar">
       <div class="topbar-brand">
@@ -23,10 +31,7 @@
           <h1>CC du Sud-Artois</h1>
           <span id="data-mode-badge" class="badge badge-real">Chargement…</span>
         </div>
-        <nav class="page-nav" aria-label="Navigation des pages">
-          <a href="index.html" class="page-nav-link active">1. Carte &amp; Entreprises</a>
-          <a href="finances.html" class="page-nav-link">2. AC &amp; Travaux</a>
-        </nav>
+        <p class="subtitle">Dynamique des entreprises par commune (2010–2025)</p>
       </div>
 
       <div class="topbar-kpis" aria-label="Totaux CC Sud-Artois pour l'année sélectionnée">
