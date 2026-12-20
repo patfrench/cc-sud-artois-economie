@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>CC du Sud-Artois — Évolution économique (2000–2025)</title>
+  <title>CC du Sud-Artois — Carte &amp; Entreprises (2010–2025)</title>
 
   <!-- Leaflet CSS -->
   <link
@@ -12,7 +12,7 @@
     integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
     crossorigin=""
   />
-  <link rel="stylesheet" href="style.css?v=5" />
+  <link rel="stylesheet" href="style.css?v=8" />
 </head>
 <body>
   <div class="app-shell">
@@ -21,9 +21,12 @@
       <div class="topbar-brand">
         <div class="brand-title-row">
           <h1>CC du Sud-Artois</h1>
-          <span id="data-mode-badge" class="badge badge-mock">Chargement…</span>
+          <span id="data-mode-badge" class="badge badge-real">Chargement…</span>
         </div>
-        <p class="subtitle">Dynamique des entreprises par commune (2000–2025) &amp; Attribution de Compensation</p>
+        <nav class="page-nav" aria-label="Navigation des pages">
+          <a href="index.html" class="page-nav-link active">1. Carte &amp; Entreprises</a>
+          <a href="finances.html" class="page-nav-link">2. AC &amp; Travaux</a>
+        </nav>
       </div>
 
       <div class="topbar-kpis" aria-label="Totaux CC Sud-Artois pour l'année sélectionnée">
@@ -44,7 +47,7 @@
           <strong id="kpi-solde" class="kpi-value">—</strong>
         </div>
         <div class="kpi-card">
-          <span class="kpi-label">Évol. depuis 2000</span>
+          <span class="kpi-label">Évol. depuis 2010</span>
           <strong id="kpi-evol" class="kpi-value">—</strong>
         </div>
       </div>
@@ -54,8 +57,8 @@
         <select id="metric-select" class="metric-select">
           <option value="actifs" selected>Nombre d'établissements actifs</option>
           <option value="solde">Solde annuel (ouvertures − fermetures)</option>
-          <option value="evolution">Évolution nette depuis 2000</option>
-          <option value="evolution_pct">Évolution depuis 2000 (%)</option>
+          <option value="evolution">Évolution nette depuis 2010</option>
+          <option value="evolution_pct">Évolution depuis 2010 (%)</option>
           <option value="ac_ratio">AC (€) par entreprise active</option>
         </select>
       </div>
@@ -66,10 +69,9 @@
       <div class="map-wrapper">
         <div id="map" role="region" aria-label="Carte interactive de la CC du Sud-Artois"></div>
 
-        <!-- Alerte si AC non renseignée -->
+        <!-- Alerte si AC non disponible pour l'année sélectionnée (ex. avant 2017) -->
         <div id="ac-notice" class="map-notice hidden">
-          Les montants d'Attribution de Compensation ne sont pas encore renseignés dans
-          <code>data/ac_communes.csv</code> (tous à 0 €).
+          Aucune Attribution de Compensation enregistrée en comptabilité communale pour cette année (les AC de la CC Sud-Artois débutent en 2017).
         </div>
 
         <!-- Légende dynamique -->
@@ -93,9 +95,9 @@
             <div class="empty-icon">🗺️</div>
             <h2>Sélectionnez une commune</h2>
             <p>
-              Cliquez sur une commune de la carte pour consulter le détail de sa
-              dynamique économique entre 2000 et 2025, ou passez sur l'onglet
-              <strong>Comparer</strong> pour confronter jusqu'à 3 communes.
+              Cliquez sur une commune de la carte pour consulter son évolution économique
+              (2010–2025) et son Attribution de Compensation, ou passez sur
+              <strong>Comparer</strong> (jusqu'à 3 communes).
             </p>
           </div>
 
@@ -136,34 +138,38 @@
                 <strong id="stat-fermetures" class="stat-value text-red">—</strong>
               </div>
               <div class="stat-box stat-box-wide">
-                <span class="stat-label">Évolution depuis 2000</span>
+                <span class="stat-label">Évolution depuis 2010</span>
                 <strong id="stat-evol" class="stat-value">—</strong>
               </div>
             </div>
 
             <div class="ac-box">
-              <h3>Attribution de Compensation (AC)</h3>
+              <div class="ac-box-header">
+                <h3>Attribution de Compensation (AC)</h3>
+                <a id="link-finances" href="finances.html" class="ac-more-link">AC &amp; Travaux →</a>
+              </div>
               <div id="ac-values" class="ac-values">
                 <div>
-                  <span>Montant annuel :</span>
+                  <span>Montant (<span class="ac-year-span">2025</span>) :</span>
                   <strong id="stat-ac-total">—</strong>
                 </div>
                 <div>
                   <span>Ratio / entreprise active :</span>
                   <strong id="stat-ac-ratio">—</strong>
                 </div>
+                <div>
+                  <span>Équiv. travaux financé (2017–25) :</span>
+                  <strong id="stat-ac-travaux">—</strong>
+                </div>
               </div>
-              <p id="ac-missing-msg" class="ac-missing hidden">
-                Non renseignée dans <code>data/ac_communes.csv</code>.
-              </p>
             </div>
 
             <div class="chart-box">
               <div class="chart-header-row">
-                <h3>Évolution (2000–2025)</h3>
+                <h3>Évolution (2010–2025)</h3>
                 <div class="chart-mode-toggle" role="group" aria-label="Mode du graphique communal">
-                  <button id="detail-chart-scissors" class="mini-toggle active" type="button" title="Effet ciseaux : entreprises actives vs AC figée en Base 100 (2000 = 100)">Ciseaux</button>
-                  <button id="detail-chart-euro" class="mini-toggle" type="button" title="AC réelle (€) vs AC proportionnelle au poids économique (€)">AC vs éco</button>
+                  <button id="detail-chart-euro" class="mini-toggle active" type="button" title="AC réelle (€) vs AC proportionnelle au poids économique (€)">AC vs éco</button>
+                  <button id="detail-chart-scissors" class="mini-toggle" type="button" title="Effet ciseaux : entreprises actives vs référence 100 en 2010">Ciseaux</button>
                   <button id="detail-chart-actifs" class="mini-toggle" type="button" title="Nombre brut d'établissements actifs">Actifs</button>
                 </div>
               </div>
@@ -198,7 +204,7 @@
           </div>
 
           <div id="compare-empty" class="compare-empty">
-            Sélectionnez <strong>2 ou 3 communes</strong> pour comparer leurs indicateurs et leurs courbes d'évolution 2000–2025.
+            Sélectionnez <strong>2 ou 3 communes</strong> pour comparer leurs indicateurs et leurs courbes d'évolution 2010–2025.
           </div>
 
           <div id="compare-results" class="compare-results hidden">
@@ -215,10 +221,10 @@
 
             <div class="chart-box">
               <div class="chart-header-row">
-                <h3>Courbes comparées (2000–2025)</h3>
+                <h3>Courbes comparées (2010–2025)</h3>
                 <div class="chart-mode-toggle" role="group" aria-label="Mode du graphique">
                   <button id="chart-mode-abs" class="mini-toggle active" type="button">Actifs</button>
-                  <button id="chart-mode-idx" class="mini-toggle" type="button" title="Base 100 (2000 = 100) avec ligne AC figée à 100">Base 100</button>
+                  <button id="chart-mode-idx" class="mini-toggle" type="button" title="Base 100 en 2010">Base 100</button>
                   <button id="chart-mode-share" class="mini-toggle" type="button" title="Part des entreprises de la CC (%) vs part de l'enveloppe des AC (%)">Parts (%)</button>
                 </div>
               </div>
@@ -241,18 +247,18 @@
 
       <div class="slider-group">
         <div class="slider-bounds">
-          <span>2000</span>
+          <span>2010</span>
           <span class="year-pill" id="selected-year-display">2025</span>
           <span>2025</span>
         </div>
         <input
           id="year-slider"
           type="range"
-          min="2000"
+          min="2010"
           max="2025"
           step="1"
           value="2025"
-          aria-label="Sélectionner une année entre 2000 et 2025"
+          aria-label="Sélectionner une année entre 2010 et 2025"
         />
       </div>
     </footer>
@@ -265,6 +271,6 @@
     crossorigin=""
   ></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
-  <script src="app.js?v=7"></script>
+  <script src="app.js?v=8"></script>
 </body>
 </html>

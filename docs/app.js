@@ -1,6 +1,7 @@
 (() => {
   "use strict";
 
+  const BASE_YEAR = 2010;
   const MAX_COMPARE = 3;
   const COMPARE_COLORS = ["#1d4ed8", "#d97706", "#7c3aed"];
 
@@ -10,10 +11,10 @@
     panelMode: "detail", // "detail" | "compare"
     selectedCode: null,
     compareCodes: [],
-    detailChartMode: "scissors", // "scissors" | "euro" | "actifs"
+    detailChartMode: "euro", // "euro" | "scissors" | "actifs"
     compareChartMode: "abs", // "abs" | "idx" | "share"
     ccTotalsByYear: {},
-    totalAcCC: 0,
+    ccAcByYear: {},
     playing: false,
     playTimer: null,
     geojson: null,
@@ -58,9 +59,10 @@
     statEvol: document.getElementById("stat-evol"),
     statAcTotal: document.getElementById("stat-ac-total"),
     statAcRatio: document.getElementById("stat-ac-ratio"),
-    acMissingMsg: document.getElementById("ac-missing-msg"),
-    detailChartScissors: document.getElementById("detail-chart-scissors"),
+    statAcTravaux: document.getElementById("stat-ac-travaux"),
+    linkFinances: document.getElementById("link-finances"),
     detailChartEuro: document.getElementById("detail-chart-euro"),
+    detailChartScissors: document.getElementById("detail-chart-scissors"),
     detailChartActifs: document.getElementById("detail-chart-actifs"),
     detailAcChartNote: document.getElementById("detail-ac-chart-note"),
     chartCanvas: document.getElementById("commune-chart"),
@@ -106,19 +108,25 @@
     }).format(n);
   }
 
+  function fmtSignedEuro(n) {
+    const rounded = Math.round(n);
+    return rounded > 0 ? `+${fmtEuro(rounded)}` : fmtEuro(rounded);
+  }
+
   function getCommuneYearStats(code, year) {
     const c = state.data.communes[code];
     if (!c) return null;
     const s = c.series[String(year)];
-    const s2000 = c.series["2000"];
+    const sBase = c.series[String(BASE_YEAR)];
     const evolPct =
-      s2000 && s2000.a > 0 ? Math.round(((s.a - s2000.a) / s2000.a) * 1000) / 10 : 0;
+      sBase && sBase.a > 0 ? Math.round(((s.a - sBase.a) / sBase.a) * 1000) / 10 : 0;
+    const acEuros = s.ac || 0;
     const acRatio =
-      c.ac_euros && s.a > 0 ? Math.round((c.ac_euros / s.a) * 100) / 100 : null;
+      acEuros !== 0 && s.a > 0 ? Math.round((acEuros / s.a) * 100) / 100 : null;
     return {
       ...s,
       evolPct,
-      acEuros: c.ac_euros || 0,
+      acEuros,
       acRatio,
     };
   }
@@ -138,7 +146,7 @@
       case "ac_ratio":
         return st.acRatio;
       default:
-        return st.s;
+        return st.a;
     }
   }
 
@@ -174,7 +182,7 @@
     const st = getCommuneYearStats(code, year);
     if (!st) return 6;
     if (metric === "ac_ratio") {
-      if (!st.acRatio) return 6;
+      if (st.acRatio === null) return 6;
       return Math.min(18, Math.max(6, 5 + Math.sqrt(Math.abs(st.acRatio)) * 0.25));
     }
     if (metric === "actifs") {
@@ -192,13 +200,13 @@
     let line = "";
     if (metric === "actifs") line = `${fmtInt(st.a)} établissements actifs`;
     else if (metric === "solde") line = `Solde ${year} : ${fmtSigned(st.s)} (+${st.o} / −${st.f})`;
-    else if (metric === "evolution") line = `Évol. 2000–${year} : ${fmtSigned(st.e)} (${fmtSigned(st.evolPct)} %)`;
-    else if (metric === "evolution_pct") line = `Évol. 2000–${year} : ${fmtSigned(st.evolPct)} % (${fmtSigned(st.e)})`;
+    else if (metric === "evolution") line = `Évol. ${BASE_YEAR}–${year} : ${fmtSigned(st.e)} (${fmtSigned(st.evolPct)} %)`;
+    else if (metric === "evolution_pct") line = `Évol. ${BASE_YEAR}–${year} : ${fmtSigned(st.evolPct)} % (${fmtSigned(st.e)})`;
     else if (metric === "ac_ratio") {
       line =
         st.acRatio !== null
-          ? `AC / entreprise : ${fmtEuro(st.acRatio)} (AC : ${fmtEuro(st.acEuros)})`
-          : `AC non renseignée · ${fmtInt(st.a)} actifs`;
+          ? `AC / entreprise (${year}) : ${fmtSignedEuro(st.acRatio)} (AC : ${fmtSignedEuro(st.acEuros)})`
+          : `Pas d'AC en ${year} · ${fmtInt(st.a)} actifs`;
     }
 
     return `<strong>${c.nom}</strong><br>${line}`;
@@ -218,16 +226,16 @@
         { color: "#64748b", label: "Moins de 15" },
       ];
     } else if (m === "ac_ratio") {
-      title = "AC (€) / entreprise active";
+      title = `AC (€) / entreprise (${state.year})`;
       items = [
         { color: "#15803d", label: "≥ 1 000 € / ent." },
         { color: "#22c55e", label: "300 à 999 € / ent." },
         { color: "#eab308", label: "1 à 299 € / ent." },
-        { color: "#94a3b8", label: "0 € / non renseigné" },
-        { color: "#dc2626", label: "AC négative" },
+        { color: "#94a3b8", label: "0 € / non applicable" },
+        { color: "#dc2626", label: "AC négative (versée)" },
       ];
     } else if (m === "evolution_pct") {
-      title = "Évolution depuis 2000 (%)";
+      title = `Évolution depuis ${BASE_YEAR} (%)`;
       items = [
         { color: "#15803d", label: "Forte hausse (≥ +25 %)" },
         { color: "#22c55e", label: "Hausse (+5 % à +24 %)" },
@@ -236,7 +244,10 @@
         { color: "#b91c1c", label: "Forte baisse (≤ −25 %)" },
       ];
     } else {
-      title = m === "solde" ? "Solde annuel (ouvertures − fermetures)" : "Évolution nette depuis 2000";
+      title =
+        m === "solde"
+          ? "Solde annuel (ouvertures − fermetures)"
+          : `Évolution nette depuis ${BASE_YEAR}`;
       items = [
         { color: "#15803d", label: "Forte croissance" },
         { color: "#22c55e", label: "Croissance modérée" },
@@ -260,20 +271,20 @@
     let actifs = 0;
     let ouvertures = 0;
     let fermetures = 0;
-    let actifs2000 = 0;
+    let actifsBase = 0;
 
     for (const code of Object.keys(state.data.communes)) {
       const s = state.data.communes[code].series[String(state.year)];
-      const s0 = state.data.communes[code].series["2000"];
+      const s0 = state.data.communes[code].series[String(BASE_YEAR)];
       actifs += s.a;
       ouvertures += s.o;
       fermetures += s.f;
-      actifs2000 += s0.a;
+      actifsBase += s0.a;
     }
 
     const solde = ouvertures - fermetures;
-    const evol = actifs - actifs2000;
-    const evolPct = actifs2000 > 0 ? Math.round((evol / actifs2000) * 1000) / 10 : 0;
+    const evol = actifs - actifsBase;
+    const evolPct = actifsBase > 0 ? Math.round((evol / actifsBase) * 1000) / 10 : 0;
 
     document.querySelectorAll(".kpi-year").forEach((el) => {
       el.textContent = state.year;
@@ -289,7 +300,8 @@
   }
 
   function updateMapStyles() {
-    const showAcNotice = state.metric === "ac_ratio" && !state.data.meta.has_ac;
+    const yearHasAc = Math.abs(state.ccAcByYear[state.year] || 0) > 100000;
+    const showAcNotice = state.metric === "ac_ratio" && !yearHasAc;
     els.acNotice.classList.toggle("hidden", !showAcNotice);
 
     const compareMode = state.panelMode === "compare";
@@ -349,10 +361,9 @@
   function renderCommuneChart(code) {
     const c = state.data.communes[code];
     const years = state.data.meta.annees;
-    const mode = state.detailChartMode; // "scissors" | "euro" | "actifs"
-    const acEuros = c.ac_euros || 0;
+    const mode = state.detailChartMode; // "euro" | "scissors" | "actifs"
     const actifsSeries = years.map((y) => c.series[String(y)].a);
-    const base2000 = c.series["2000"].a || 1;
+    const baseActifs = c.series[String(BASE_YEAR)].a || 1;
 
     if (state.chart) {
       state.chart.destroy();
@@ -400,17 +411,17 @@
     }
 
     if (mode === "euro") {
-      const hasTotalAc = state.totalAcCC !== 0;
-      els.detailAcChartNote.innerHTML = hasTotalAc
-        ? "Zone <span class='text-red'>rouge</span> : AC réelle inférieure au poids économique · Zone <span class='text-green'>verte</span> : supérieure."
-        : "Renseignez <code>data/ac_communes.csv</code> pour comparer l'AC réelle (€) à l'AC proportionnelle au poids économique.";
+      els.detailAcChartNote.innerHTML =
+        "Zone <span class='text-red'>rouge</span> : AC réelle inférieure au poids économique · Zone <span class='text-green'>verte</span> : supérieure (balances DGFiP 2010–2025).";
       els.detailAcChartNote.classList.remove("hidden");
 
       const acTheoSeries = years.map((y) => {
         const totCC = state.ccTotalsByYear[y] || 1;
-        return Math.round((c.series[String(y)].a / totCC) * state.totalAcCC);
+        const totAc = state.ccAcByYear[y] || 0;
+        if (totAc <= 0) return 0;
+        return Math.round((c.series[String(y)].a / totCC) * totAc);
       });
-      const acRealSeries = years.map(() => Math.round(acEuros));
+      const acRealSeries = years.map((y) => Math.round(c.series[String(y)].ac || 0));
 
       state.chart = new Chart(els.chartCanvas, {
         type: "line",
@@ -433,15 +444,15 @@
               pointRadius: years.map((y) => (y === state.year ? 5.5 : 2)),
             },
             {
-              label: "AC réelle figée (€)",
+              label: "AC réelle DGFiP (€)",
               data: acRealSeries,
               borderColor: "#d97706",
               backgroundColor: "#d97706",
               borderDash: [6, 4],
-              borderWidth: 2,
+              borderWidth: 2.2,
               fill: false,
-              pointRadius: 0,
-              pointHoverRadius: 4,
+              pointRadius: years.map((y) => (y === state.year ? 5 : 1.8)),
+              pointBackgroundColor: "#d97706",
             },
           ],
         },
@@ -457,12 +468,11 @@
             },
             tooltip: {
               callbacks: {
-                label: (ctx) => `${ctx.dataset.label} : ${fmtEuro(ctx.parsed.y)}`,
+                label: (ctx) => `${ctx.dataset.label} : ${fmtSignedEuro(ctx.parsed.y)}`,
                 afterBody: (items) => {
-                  if (items.length >= 2 && hasTotalAc) {
+                  if (items.length >= 2) {
                     const diff = items[1].parsed.y - items[0].parsed.y;
-                    const sign = diff > 0 ? "+" : "";
-                    return `Écart (réelle − poids éco) : ${sign}${fmtEuro(diff)} / an`;
+                    return `Écart (réelle − poids éco) : ${fmtSignedEuro(diff)} / an`;
                   }
                   return "";
                 },
@@ -472,7 +482,6 @@
           scales: {
             x: { ticks: { maxTicksLimit: 7, font: { size: 11 } } },
             y: {
-              beginAtZero: true,
               ticks: {
                 font: { size: 11 },
                 callback: (v) => `${fmtInt(v)} €`,
@@ -484,12 +493,14 @@
       return;
     }
 
-    // Mode "scissors" (Base 100 : entreprises actives vs AC figée à 100)
+    // Mode "scissors" (Base 100 en 2010)
     els.detailAcChartNote.innerHTML =
-      "Base 100 en 2000 : la zone colorée illustre l'ouverture en « ciseaux » entre la dynamique des entreprises et une AC figée.";
+      "Base 100 en 2010 : la zone colorée illustre l'ouverture en « ciseaux » entre la dynamique des entreprises et une référence figée à 100.";
     els.detailAcChartNote.classList.remove("hidden");
 
-    const idxSeries = years.map((y) => Math.round((c.series[String(y)].a / base2000) * 1000) / 10);
+    const idxSeries = years.map(
+      (y) => Math.round((c.series[String(y)].a / baseActifs) * 1000) / 10
+    );
     const flat100Series = years.map(() => 100);
 
     state.chart = new Chart(els.chartCanvas, {
@@ -513,7 +524,7 @@
             pointRadius: years.map((y) => (y === state.year ? 5.5 : 2)),
           },
           {
-            label: "AC figée (Base 100)",
+            label: "Référence figée (Base 100)",
             data: flat100Series,
             borderColor: "#d97706",
             backgroundColor: "#d97706",
@@ -540,15 +551,13 @@
               label: (ctx) =>
                 ctx.datasetIndex === 0
                   ? `Entreprises : indice ${ctx.parsed.y} (${c.series[String(ctx.label)].a} actifs)`
-                  : `AC figée : indice 100`,
+                  : `Référence figée : indice 100`,
             },
           },
         },
         scales: {
           x: { ticks: { maxTicksLimit: 7, font: { size: 11 } } },
-          y: {
-            ticks: { font: { size: 11 } },
-          },
+          y: { ticks: { font: { size: 11 } } },
         },
       },
     });
@@ -571,6 +580,10 @@
     els.detailNom.textContent = c.nom;
     els.detailMeta.textContent = `Code INSEE ${state.selectedCode} · ${fmtInt(c.population || 0)} hab.`;
     els.detailYear.textContent = state.year;
+    document.querySelectorAll(".ac-year-span").forEach((el) => {
+      el.textContent = state.year;
+    });
+    els.linkFinances.href = `finances.html?commune=${state.selectedCode}`;
 
     const inCompare = state.compareCodes.includes(state.selectedCode);
     if (inCompare) {
@@ -592,15 +605,18 @@
     els.statEvol.textContent = `${fmtSigned(st.e)} (${fmtSigned(st.evolPct)} %)`;
     els.statEvol.className = `stat-value ${st.e > 0 ? "text-green" : st.e < 0 ? "text-red" : ""}`;
 
-    if (st.acEuros !== 0) {
-      els.statAcTotal.textContent = fmtEuro(st.acEuros);
-      els.statAcRatio.textContent =
-        st.acRatio !== null ? `${fmtEuro(st.acRatio)} / entreprise` : "—";
-      els.acMissingMsg.classList.add("hidden");
+    els.statAcTotal.textContent = fmtSignedEuro(st.acEuros);
+    els.statAcTotal.className = st.acEuros > 0 ? "text-green" : st.acEuros < 0 ? "text-red" : "";
+    els.statAcRatio.textContent =
+      st.acRatio !== null ? `${fmtSignedEuro(st.acRatio)} / ent.` : "—";
+
+    if (c.ac_sur_eq_pct !== null && c.ac_sur_eq_pct !== undefined) {
+      els.statAcTravaux.textContent = `${c.ac_sur_eq_pct.toFixed(1).replace(".", ",")} %`;
+      els.statAcTravaux.className =
+        c.ac_sur_eq_pct > 0 ? "text-green" : c.ac_sur_eq_pct < 0 ? "text-red" : "";
     } else {
-      els.statAcTotal.textContent = "0 €";
-      els.statAcRatio.textContent = "—";
-      els.acMissingMsg.classList.remove("hidden");
+      els.statAcTravaux.textContent = "—";
+      els.statAcTravaux.className = "";
     }
 
     if (state.panelMode === "detail") {
@@ -628,13 +644,11 @@
 
     if (isShare) {
       els.compareAcChartNote.innerHTML =
-        state.totalAcCC !== 0
-          ? "Traits pleins : part des entreprises de la CC (%) · Pointillés : part de l'enveloppe des AC (%)."
-          : "Traits pleins : part des entreprises de la CC (%). Les pointillés (% AC) apparaîtront dès que <code>data/ac_communes.csv</code> sera renseigné.";
+        "Traits pleins : part des entreprises de la CC (%) · Pointillés : part réelle de l'enveloppe des AC (%) par année.";
       els.compareAcChartNote.classList.remove("hidden");
     } else if (isIdx) {
       els.compareAcChartNote.innerHTML =
-        "Base 100 en 2000 : compare la dynamique relative face à la ligne pointillée d'une AC figée (100).";
+        "Base 100 en 2010 : compare la dynamique relative face à une référence figée à 100.";
       els.compareAcChartNote.classList.remove("hidden");
     } else {
       els.compareAcChartNote.classList.add("hidden");
@@ -644,7 +658,7 @@
 
     state.compareCodes.forEach((code, idx) => {
       const c = state.data.communes[code];
-      const base = c.series["2000"].a || 1;
+      const base = c.series[String(BASE_YEAR)].a || 1;
       const color = COMPARE_COLORS[idx];
 
       if (isShare) {
@@ -664,13 +678,14 @@
           borderWidth: 2.2,
         });
 
-        const acShare =
-          state.totalAcCC !== 0
-            ? Math.round(((c.ac_euros || 0) / state.totalAcCC) * 10000) / 100
-            : 0;
+        const acShareSeries = years.map((y) => {
+          const totAc = state.ccAcByYear[y] || 0;
+          if (totAc <= 0) return 0;
+          return Math.round(((c.series[String(y)].ac || 0) / totAc) * 10000) / 100;
+        });
         datasets.push({
           label: `${c.nom} (% AC)`,
-          data: years.map(() => acShare),
+          data: acShareSeries,
           borderColor: color,
           backgroundColor: color,
           borderDash: [5, 4],
@@ -700,7 +715,7 @@
 
     if (isIdx) {
       datasets.push({
-        label: "AC figée (Base 100)",
+        label: "Référence figée (Base 100)",
         data: years.map(() => 100),
         borderColor: "#64748b",
         backgroundColor: "#64748b",
@@ -743,7 +758,7 @@
         scales: {
           x: { ticks: { maxTicksLimit: 7, font: { size: 11 } } },
           y: {
-            beginAtZero: !isIdx,
+            beginAtZero: !isIdx && !isShare,
             ticks: {
               font: { size: 11 },
               callback: (v) => (isShare ? `${v} %` : fmtInt(v)),
@@ -759,7 +774,6 @@
     els.compareCountBadge.textContent = `${count}/${MAX_COMPARE}`;
     els.compareClear.classList.toggle("hidden", count === 0);
 
-    // Chips
     els.compareChips.innerHTML = state.compareCodes
       .map((code, idx) => {
         const c = state.data.communes[code];
@@ -792,7 +806,6 @@
 
     els.compareYear.textContent = state.year;
 
-    // En-tête du tableau
     els.compareThead.innerHTML =
       `<tr><th>Indicateur</th>` +
       state.compareCodes
@@ -830,30 +843,39 @@
         }),
       },
       {
-        label: "Évol. 2000 (net)",
+        label: `Évol. ${BASE_YEAR} (net)`,
         cells: statsList.map(({ st }) => {
           const cls = st.e > 0 ? "text-green" : st.e < 0 ? "text-red" : "";
           return `<strong class="${cls}">${fmtSigned(st.e)}</strong>`;
         }),
       },
       {
-        label: "Évol. 2000 (%)",
+        label: `Évol. ${BASE_YEAR} (%)`,
         cells: statsList.map(({ st }) => {
           const cls = st.evolPct > 0 ? "text-green" : st.evolPct < 0 ? "text-red" : "";
           return `<strong class="${cls}">${fmtSigned(st.evolPct)} %</strong>`;
         }),
       },
       {
-        label: "Population",
-        cells: statsList.map(({ commune }) => fmtInt(commune.population || 0)),
-      },
-      {
-        label: "AC annuelle",
-        cells: statsList.map(({ st }) => (st.acEuros !== 0 ? fmtEuro(st.acEuros) : "0 €")),
+        label: `AC (${state.year})`,
+        cells: statsList.map(({ st }) => {
+          const cls = st.acEuros > 0 ? "text-green" : st.acEuros < 0 ? "text-red" : "";
+          return `<strong class="${cls}">${fmtSignedEuro(st.acEuros)}</strong>`;
+        }),
       },
       {
         label: "AC / entreprise",
-        cells: statsList.map(({ st }) => (st.acRatio !== null ? fmtEuro(st.acRatio) : "—")),
+        cells: statsList.map(({ st }) =>
+          st.acRatio !== null ? fmtSignedEuro(st.acRatio) : "—"
+        ),
+      },
+      {
+        label: "AC / Travaux (17–25)",
+        cells: statsList.map(({ commune }) =>
+          commune.ac_sur_eq_pct !== null && commune.ac_sur_eq_pct !== undefined
+            ? `<strong>${commune.ac_sur_eq_pct.toFixed(1).replace(".", ",")} %</strong>`
+            : "—"
+        ),
       },
     ];
 
@@ -953,7 +975,7 @@
     els.playLabel.textContent = "Pause";
 
     if (state.year >= 2025) {
-      setYear(2000);
+      setYear(BASE_YEAR);
     }
 
     state.playTimer = setInterval(() => {
@@ -1014,32 +1036,31 @@
     state.geojson = await geojsonResp.json();
     state.data = await dataResp.json();
 
-    // Pré-calcul des totaux CC Sud-Artois par année et de l'enveloppe totale des AC
     state.ccTotalsByYear = {};
+    state.ccAcByYear = {};
     for (const y of state.data.meta.annees) {
-      let sum = 0;
+      let sumA = 0;
+      let sumAc = 0;
       for (const c of Object.values(state.data.communes)) {
-        sum += c.series[String(y)].a;
+        sumA += c.series[String(y)].a;
+        sumAc += c.series[String(y)].ac || 0;
       }
-      state.ccTotalsByYear[y] = sum;
+      state.ccTotalsByYear[y] = sumA;
+      state.ccAcByYear[y] = sumAc;
     }
-    state.totalAcCC = Object.values(state.data.communes).reduce(
-      (acc, c) => acc + (c.ac_euros || 0),
-      0
-    );
 
     if (state.data.meta.mode === "mock") {
       els.modeBadge.textContent = "Données simulées (--mock)";
       els.modeBadge.className = "badge badge-mock";
     } else {
-      els.modeBadge.textContent = "Données Sirene (Insee)";
+      els.modeBadge.textContent = "Sirene & DGFiP (2010–2025)";
       els.modeBadge.className = "badge badge-real";
     }
 
     function setDetailChartMode(mode) {
       state.detailChartMode = mode;
-      els.detailChartScissors.classList.toggle("active", mode === "scissors");
       els.detailChartEuro.classList.toggle("active", mode === "euro");
+      els.detailChartScissors.classList.toggle("active", mode === "scissors");
       els.detailChartActifs.classList.toggle("active", mode === "actifs");
       if (state.selectedCode) renderCommuneChart(state.selectedCode);
     }
@@ -1052,11 +1073,18 @@
       if (state.compareCodes.length >= 2) renderCompareChart();
     }
 
-    // Par défaut : "AC vs éco" si les AC sont renseignées, sinon "Ciseaux" (Base 100)
-    setDetailChartMode(state.totalAcCC !== 0 ? "euro" : "scissors");
+    setDetailChartMode("euro");
 
     initMap();
     populateCompareSelect();
+
+    // Pré-sélection si ?commune=62xxx dans l'URL
+    const params = new URLSearchParams(window.location.search);
+    const paramCode = params.get("commune");
+    if (paramCode && state.data.communes[paramCode]) {
+      state.selectedCode = paramCode;
+    }
+
     setYear(2025);
 
     els.metricSelect.addEventListener("change", (e) => {
@@ -1101,8 +1129,8 @@
       updateMapStyles();
     });
 
-    els.detailChartScissors.addEventListener("click", () => setDetailChartMode("scissors"));
     els.detailChartEuro.addEventListener("click", () => setDetailChartMode("euro"));
+    els.detailChartScissors.addEventListener("click", () => setDetailChartMode("scissors"));
     els.detailChartActifs.addEventListener("click", () => setDetailChartMode("actifs"));
 
     els.chartModeAbs.addEventListener("click", () => setCompareChartMode("abs"));

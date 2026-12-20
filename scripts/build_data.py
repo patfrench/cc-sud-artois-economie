@@ -1,13 +1,19 @@
 #!/usr/bin/env python3
 """
-Pipeline de préparation des données pour la carte interactive
-de la Communauté de communes du Sud-Artois (2000–2025).
+Pipeline de préparation des données pour l'observatoire de la
+Communauté de communes du Sud-Artois (2010–2025) :
+  - Contours & communes via geo.api.gouv.fr
+  - Établissements Sirene (Insee Parquet via DuckDB) sur 2010–2025
+  - Attributions de Compensation (AC) & Dépenses d'équipement (travaux)
+    via les balances comptables DGFiP 2010–2025 (data.economie.gouv.fr)
 
 Usage :
-  - Mode simulation (sans fichiers Sirene) :
-      python scripts/build_data.py --mock
-  - Mode réel (avec fichiers Parquet Sirene dans data/sirene/) :
+  - Mode réel (Parquet Sirene + balances DGFiP) :
       python scripts/build_data.py
+  - Mode simulation sans fichiers Sirene :
+      python scripts/build_data.py --mock
+  - Rafraîchir le cache DGFiP depuis l'API data.economie.gouv.fr :
+      python scripts/build_data.py --refresh-dgfip
 """
 
 from __future__ import annotations
@@ -16,7 +22,6 @@ import argparse
 import csv
 import datetime as dt
 import json
-import math
 import random
 import sys
 from pathlib import Path
@@ -29,13 +34,19 @@ EPCI_SEARCH_URL = "https://geo.api.gouv.fr/epcis?nom=Sud-Artois"
 EPCI_COMMUNES_URL = (
     "https://geo.api.gouv.fr/epcis/{siren}/communes?format=geojson&geometry=contour"
 )
+DGFIP_BASE_URL = (
+    "https://data.economie.gouv.fr/api/explore/v2.1/catalog/datasets/"
+    "balances-comptables-des-communes-en-{year}/records"
+)
 DEFAULT_SIREN_EPCI = "200035442"
-YEARS = list(range(2000, 2026))
+YEARS = list(range(2010, 2026))
+AC_START_YEAR = 2017
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 DATA_DIR = ROOT_DIR / "data"
 SIRENE_DIR = DATA_DIR / "sirene"
 AC_CSV_PATH = DATA_DIR / "ac_communes.csv"
+DGFIP_CACHE_PATH = DATA_DIR / "dgfip_2010_2025.json"
 DOCS_DATA_DIR = ROOT_DIR / "docs" / "data"
 CONTOURS_OUT = DOCS_DATA_DIR / "communes_contours.geojson"
 STATS_OUT = DOCS_DATA_DIR / "donnees_sud_artois.json"
@@ -155,66 +166,125 @@ def fetch_communes_geojson(siren: str) -> dict[str, Any]:
     return {"type": "FeatureCollection", "features": features}
 
 
-def parse_euro_amount(raw_value: str | None) -> float:
-    """Convertit une chaîne monétaire (ex: '12 345,67 €') en float."""
-    if not raw_value:
-        return 0.0
-    cleaned = (
-        raw_value.replace("€", "")
-        .replace("\u00a0", "")
-        .replace(" ", "")
-        .replace(",", ".")
-        .strip()
-    )
-    if not cleaned:
-        return 0.0
-    try:
-        return float(cleaned)
-    except ValueError:
-        return 0.0
-
-
-def sync_ac_csv(communes: list[dict[str, Any]]) -> dict[str, float]:
+def fetch_dgfip_balances(
+    communes: list[dict[str, Any]], refresh: bool = False
+) -> dict[str, dict[str, dict[str, float]]]:
     """
-    Lit data/ac_communes.csv s'il existe, ou le crée avec toutes les communes
-    initialisées à 0. Préserve les montants déjà renseignés.
+    Récupère pour chaque commune et chaque année (2010–2025) depuis data.economie.gouv.fr :
+      - ac : Attribution de Compensation nette = obnetcre(73211) - obnetdeb(739211, 739111)
+      - eq : Dépenses d'équipement / travaux = SUM(obnetdeb) sur comptes 20*, 21*, 23* hors 204*
     """
+    if DGFIP_CACHE_PATH.exists() and not refresh:
+        print(f"   -> Chargement du cache DGFiP ({DGFIP_CACHE_PATH.relative_to(ROOT_DIR)})")
+        with DGFIP_CACHE_PATH.open("r", encoding="utf-8") as f:
+            return json.load(f)
+
+    codes_5 = [c["code"] for c in communes]
+    codes_set = set(codes_5)
+    insee3_str = [c[2:] for c in codes_5]
+    insee3_int = [str(int(c[2:])) for c in codes_5]
+
+    result: dict[str, dict[str, dict[str, float]]] = {
+        c: {str(y): {"ac": 0.0, "eq": 0.0} for y in YEARS} for c in codes_5
+    }
+
+    session = requests.Session()
+
+    for year in YEARS:
+        url = DGFIP_BASE_URL.format(year=year)
+        if year <= 2015:
+            dept_filter = "ndept='62' AND budget='BP'"
+            insee_list = ",".join(f"'{x}'" for x in insee3_str)
+        elif year <= 2018:
+            dept_filter = "ndept='062' AND cbudg=1"
+            insee_list = ",".join(insee3_int)
+        else:
+            dept_filter = "ndept='062' AND cbudg='1'"
+            insee_list = ",".join(f"'{x}'" for x in insee3_str)
+
+        # 1) Attributions de compensation (73211, 739211, 739111)
+        ac_where = (
+            f"{dept_filter} AND insee IN ({insee_list}) "
+            "AND compte IN ('73211','739211','739111')"
+        )
+        offset = 0
+        while True:
+            resp = session.get(
+                url,
+                params={"where": ac_where, "limit": 100, "offset": offset},
+                timeout=30,
+            )
+            resp.raise_for_status()
+            rows = resp.json().get("results", [])
+            for row in rows:
+                code5 = "62" + str(row["insee"]).zfill(3)
+                if code5 not in codes_set:
+                    continue
+                compte = str(row.get("compte", ""))
+                if compte == "73211":
+                    result[code5][str(year)]["ac"] += float(row.get("obnetcre") or 0.0)
+                elif compte in ("739211", "739111"):
+                    result[code5][str(year)]["ac"] -= float(row.get("obnetdeb") or 0.0)
+            if len(rows) < 100:
+                break
+            offset += 100
+
+        # 2) Dépenses d'équipement / travaux (comptes 20*, 21*, 23* hors 204*)
+        eq_where = (
+            f"{dept_filter} AND insee IN ({insee_list}) "
+            "AND (startswith(compte,'20') OR startswith(compte,'21') OR startswith(compte,'23')) "
+            "AND NOT startswith(compte,'204')"
+        )
+        resp_eq = session.get(
+            url,
+            params={
+                "select": "insee, sum(obnetdeb) as equip",
+                "where": eq_where,
+                "group_by": "insee",
+                "limit": 100,
+            },
+            timeout=30,
+        )
+        resp_eq.raise_for_status()
+        for row in resp_eq.json().get("results", []):
+            code5 = "62" + str(row["insee"]).zfill(3)
+            if code5 in codes_set:
+                result[code5][str(year)]["eq"] = round(float(row.get("equip") or 0.0), 2)
+
+        # Arrondi AC
+        for code5 in codes_5:
+            result[code5][str(year)]["ac"] = round(result[code5][str(year)]["ac"], 2)
+
+        print(f"   -> Balances DGFiP {year} récupérées.")
+
     DATA_DIR.mkdir(parents=True, exist_ok=True)
-    existing: dict[str, float] = {}
+    with DGFIP_CACHE_PATH.open("w", encoding="utf-8") as f:
+        json.dump(result, f, ensure_ascii=False, separators=(",", ":"))
 
-    if AC_CSV_PATH.exists():
-        with AC_CSV_PATH.open("r", encoding="utf-8-sig", newline="") as f:
-            reader = csv.DictReader(f)
-            for row in reader:
-                code = (row.get("code_insee") or "").strip()
-                if code:
-                    existing[code] = parse_euro_amount(row.get("ac_euros"))
+    return result
 
+
+def sync_ac_csv(
+    communes: list[dict[str, Any]], dgfip: dict[str, dict[str, dict[str, float]]]
+) -> None:
+    """Exporte les AC 2025 officielles DGFiP dans data/ac_communes.csv."""
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
     with AC_CSV_PATH.open("w", encoding="utf-8", newline="") as f:
         writer = csv.writer(f)
         writer.writerow(["code_insee", "nom", "ac_euros"])
         for c in communes:
             code = c["code"]
-            val = existing.get(code, 0.0)
+            val = dgfip[code]["2025"]["ac"]
             val_str = f"{val:.2f}".rstrip("0").rstrip(".") if val != 0 else "0"
             writer.writerow([code, c["nom"], val_str])
-            existing[code] = val
-
-    return existing
 
 
 def build_mock_stats(communes: list[dict[str, Any]]) -> dict[str, dict[int, dict[str, int]]]:
-    """
-    Génère des statistiques réalistes 2000–2025 par commune (mode --mock)
-    calibrées sur la population réelle de chaque commune.
-    """
+    """Génère des statistiques simulées 2010–2025 par commune (mode --mock)."""
     rng = random.Random(200035442)
     stats: dict[str, dict[int, dict[str, int]]] = {}
 
-    # Facteur conjoncturel annuel (ralentissement 2009/2013, reprise 2018-2023)
     macro_trend = {
-        2000: 0.01, 2001: 0.01, 2002: 0.00, 2003: 0.01, 2004: 0.02,
-        2005: 0.01, 2006: 0.02, 2007: 0.02, 2008: -0.01, 2009: -0.03,
         2010: 0.01, 2011: 0.01, 2012: -0.01, 2013: -0.02, 2014: 0.00,
         2015: 0.01, 2016: 0.02, 2017: 0.02, 2018: 0.03, 2019: 0.03,
         2020: 0.01, 2021: 0.04, 2022: 0.03, 2023: 0.02, 2024: 0.01,
@@ -224,16 +294,14 @@ def build_mock_stats(communes: list[dict[str, Any]]) -> dict[str, dict[int, dict
     for c in communes:
         code = c["code"]
         pop = max(c.get("population") or 100, 40)
-        # Densité réaliste ~ 6 à 12 % de la population en établissements Sirene
-        base_2000 = max(4, int(round(pop * rng.uniform(0.055, 0.11))))
-        # Biais communal : certaines communes croissent, d'autres s'érodent
+        base_2010 = max(4, int(round(pop * rng.uniform(0.06, 0.12))))
         local_drift = rng.uniform(-0.018, 0.028)
 
-        actifs = base_2000
+        actifs = base_2010
         commune_series: dict[int, dict[str, int]] = {}
 
         for year in YEARS:
-            if year == 2000:
+            if year == 2010:
                 ouvertures = max(0, int(round(actifs * rng.uniform(0.05, 0.10))))
                 fermetures = max(0, int(round(actifs * rng.uniform(0.04, 0.09))))
                 solde = ouvertures - fermetures
@@ -241,14 +309,12 @@ def build_mock_stats(communes: list[dict[str, Any]]) -> dict[str, dict[int, dict
                 expected_rate = macro_trend[year] + local_drift + rng.uniform(-0.03, 0.03)
                 turnover = max(1, int(round(actifs * rng.uniform(0.06, 0.12))))
                 solde = int(round(actifs * expected_rate))
-                # Assure cohérence ouvertures - fermetures = solde
                 if solde >= 0:
                     fermetures = max(0, turnover // 2 - solde // 3)
                     ouvertures = fermetures + solde
                 else:
                     ouvertures = max(0, turnover // 2 + solde // 3)
                     fermetures = ouvertures - solde
-
                 actifs = max(1, actifs + solde)
 
             commune_series[year] = {
@@ -256,7 +322,7 @@ def build_mock_stats(communes: list[dict[str, Any]]) -> dict[str, dict[int, dict
                 "o": ouvertures,
                 "f": fermetures,
                 "s": solde,
-                "e": actifs - base_2000,
+                "e": actifs - base_2010,
             }
 
         stats[code] = commune_series
@@ -266,11 +332,7 @@ def build_mock_stats(communes: list[dict[str, Any]]) -> dict[str, dict[int, dict
 
 def build_sirene_stats(communes: list[dict[str, Any]]) -> dict[str, dict[int, dict[str, int]]]:
     """
-    Interroge les fichiers Parquet Sirene locaux via DuckDB sans tout charger en RAM.
-    Fichiers attendus dans data/sirene/ :
-      - StockEtablissement.parquet
-      - StockEtablissementHistorique.parquet
-      - StockEtablissementLiensSuccession.parquet (optionnel)
+    Interroge les fichiers Parquet Sirene locaux via DuckDB sur 2010–2025.
     """
     etab_path = SIRENE_DIR / "StockEtablissement.parquet"
     hist_path = SIRENE_DIR / "StockEtablissementHistorique.parquet"
@@ -290,7 +352,6 @@ def build_sirene_stats(communes: list[dict[str, Any]]) -> dict[str, dict[int, di
     con.execute("CREATE TEMP TABLE target_communes (code VARCHAR);")
     con.executemany("INSERT INTO target_communes VALUES (?);", [(c,) for c in codes_insee])
 
-    # 1. Établissements du territoire Sud-Artois
     con.execute(
         f"""
         CREATE TEMP TABLE etab_local AS
@@ -307,9 +368,8 @@ def build_sirene_stats(communes: list[dict[str, Any]]) -> dict[str, dict[int, di
         """
     )
 
-    # 2. Exclure les transferts / reprises simples si LiensSuccession est présent
     if succ_path.exists():
-        print("[Sirene] Prise en compte de StockEtablissementLiensSuccession.parquet...")
+        print("   -> Prise en compte de StockEtablissementLiensSuccession.parquet...")
         con.execute(
             f"""
             CREATE TEMP TABLE transferts AS
@@ -320,10 +380,8 @@ def build_sirene_stats(communes: list[dict[str, Any]]) -> dict[str, dict[int, di
             """
         )
     else:
-        print("[Sirene] StockEtablissementLiensSuccession.parquet absent (optionnel), poursuite sans filtrage des transferts.")
         con.execute("CREATE TEMP TABLE transferts (siret VARCHAR);")
 
-    # 3. Historique des fermetures (passage à etatAdministratifEtablissement = 'F')
     con.execute(
         f"""
         CREATE TEMP TABLE hist_local AS
@@ -341,7 +399,6 @@ def build_sirene_stats(communes: list[dict[str, Any]]) -> dict[str, dict[int, di
         """
     )
 
-    # Fermetures réelles par année (hors transferts/reprises)
     con.execute(
         """
         CREATE TEMP TABLE fermetures_annuelles AS
@@ -355,12 +412,11 @@ def build_sirene_stats(communes: list[dict[str, Any]]) -> dict[str, dict[int, di
         WHERE h.etat = 'F'
           AND (h.etat_prec IS NULL OR h.etat_prec = 'A')
           AND t.siret IS NULL
-          AND YEAR(h.date_debut) BETWEEN 2000 AND 2025
+          AND YEAR(h.date_debut) BETWEEN 2010 AND 2025
         GROUP BY e.code_insee, YEAR(h.date_debut);
         """
     )
 
-    # Ouvertures annuelles
     con.execute(
         """
         CREATE TEMP TABLE ouvertures_annuelles AS
@@ -369,16 +425,15 @@ def build_sirene_stats(communes: list[dict[str, Any]]) -> dict[str, dict[int, di
             annee_creation AS annee,
             COUNT(*) AS ouvertures
         FROM etab_local
-        WHERE annee_creation BETWEEN 2000 AND 2025
+        WHERE annee_creation BETWEEN 2010 AND 2025
         GROUP BY code_insee, annee_creation;
         """
     )
 
-    # Actifs au 31/12 de chaque année via l'historique d'état
     con.execute(
         """
         CREATE TEMP TABLE annees AS
-        SELECT UNNEST(RANGE(2000, 2026)) AS annee;
+        SELECT UNNEST(RANGE(2010, 2026)) AS annee;
         """
     )
 
@@ -421,18 +476,18 @@ def build_sirene_stats(communes: list[dict[str, Any]]) -> dict[str, dict[int, di
     con.close()
 
     stats: dict[str, dict[int, dict[str, int]]] = {c: {} for c in codes_insee}
-    base_2000: dict[str, int] = {}
+    base_2010: dict[str, int] = {}
 
     for code, year, actifs, ouvertures, fermetures in rows:
-        if year == 2000:
-            base_2000[code] = int(actifs)
+        if year == 2010:
+            base_2010[code] = int(actifs)
         solde = int(ouvertures) - int(fermetures)
         stats[code][int(year)] = {
             "a": int(actifs),
             "o": int(ouvertures),
             "f": int(fermetures),
             "s": solde,
-            "e": int(actifs) - base_2000.get(code, int(actifs)),
+            "e": int(actifs) - base_2010.get(code, int(actifs)),
         }
 
     return stats
@@ -440,12 +495,17 @@ def build_sirene_stats(communes: list[dict[str, Any]]) -> dict[str, dict[int, di
 
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description="Génère les données statiques (GeoJSON + JSON) pour la carte CC Sud-Artois."
+        description="Génère les données statiques (GeoJSON + JSON) 2010–2025 pour la CC Sud-Artois."
     )
     parser.add_argument(
         "--mock",
         action="store_true",
-        help="Génère des données de test réalistes sans les fichiers Parquet Sirene.",
+        help="Génère des données Sirene simulées sans les fichiers Parquet.",
+    )
+    parser.add_argument(
+        "--refresh-dgfip",
+        action="store_true",
+        help="Force le re-téléchargement des balances comptables DGFiP 2010–2025.",
     )
     args = parser.parse_args()
 
@@ -458,17 +518,16 @@ def main() -> int:
     communes = [f["properties"] for f in geojson["features"]]
     print(f"   -> {len(communes)} communes récupérées.")
 
-    print(f"3. Synchronisation du fichier AC ({AC_CSV_PATH.relative_to(ROOT_DIR)})...")
-    ac_map = sync_ac_csv(communes)
-    has_ac = any(v != 0 for v in ac_map.values())
-    print(f"   -> AC renseignées : {'oui' if has_ac else 'non (initialisées à 0)'}")
+    print("3. Récupération des balances comptables DGFiP 2010–2025 (AC & Travaux)...")
+    dgfip = fetch_dgfip_balances(communes, refresh=args.refresh_dgfip)
+    sync_ac_csv(communes, dgfip)
 
     if args.mock:
-        print("4. Génération des statistiques en mode --mock (2000–2025)...")
+        print("4. Génération des statistiques entreprises en mode --mock (2010–2025)...")
         stats = build_mock_stats(communes)
         mode = "mock"
     else:
-        print("4. Traitement des fichiers Parquet Sirene avec DuckDB (2000–2025)...")
+        print("4. Traitement des fichiers Parquet Sirene avec DuckDB (2010–2025)...")
         stats = build_sirene_stats(communes)
         mode = "sirene"
 
@@ -480,20 +539,43 @@ def main() -> int:
     communes_payload: dict[str, Any] = {}
     for c in communes:
         code = c["code"]
-        ac_euros = round(ac_map.get(code, 0.0), 2)
+        ac_2025 = round(dgfip[code]["2025"]["ac"], 2)
         actifs_2025 = stats[code][2025]["a"]
-        ac_par_ent = (
-            round(ac_euros / actifs_2025, 2)
-            if ac_euros != 0 and actifs_2025 > 0
+        ac_par_ent_2025 = (
+            round(ac_2025 / actifs_2025, 2) if actifs_2025 > 0 else None
+        )
+
+        ac_cumul_17_25 = round(
+            sum(dgfip[code][str(y)]["ac"] for y in range(AC_START_YEAR, 2026)), 2
+        )
+        eq_cumul_17_25 = round(
+            sum(dgfip[code][str(y)]["eq"] for y in range(AC_START_YEAR, 2026)), 2
+        )
+        ac_sur_eq_pct = (
+            round((ac_cumul_17_25 / eq_cumul_17_25) * 100, 1)
+            if eq_cumul_17_25 > 0
             else None
         )
+
+        series_out: dict[str, dict[str, Any]] = {}
+        for y in YEARS:
+            ys = str(y)
+            series_out[ys] = {
+                **stats[code][y],
+                "ac": round(dgfip[code][ys]["ac"], 2),
+                "eq": round(dgfip[code][ys]["eq"], 2),
+            }
+
         communes_payload[code] = {
             "nom": c["nom"],
             "population": c.get("population", 0),
-            "ac_euros": ac_euros,
-            "ac_par_entreprise_active": ac_par_ent,
+            "ac_euros": ac_2025,
+            "ac_par_entreprise_active": ac_par_ent_2025,
+            "ac_cumul_17_25": ac_cumul_17_25,
+            "eq_cumul_17_25": eq_cumul_17_25,
+            "ac_sur_eq_pct": ac_sur_eq_pct,
             "centroid": c["centroid"],
-            "series": {str(y): stats[code][y] for y in YEARS},
+            "series": series_out,
         }
 
     output_payload = {
@@ -501,8 +583,9 @@ def main() -> int:
             "epci": epci_nom,
             "siren": siren,
             "annees": YEARS,
+            "ac_start_year": AC_START_YEAR,
             "mode": mode,
-            "has_ac": has_ac,
+            "has_ac": True,
             "nb_communes": len(communes),
             "generated_at": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
         },
@@ -514,7 +597,7 @@ def main() -> int:
 
     contours_kb = CONTOURS_OUT.stat().st_size / 1024
     stats_kb = STATS_OUT.stat().st_size / 1024
-    print(f"5. Export terminé :")
+    print("5. Export terminé :")
     print(f"   - {CONTOURS_OUT.relative_to(ROOT_DIR)} ({contours_kb:.1f} Ko)")
     print(f"   - {STATS_OUT.relative_to(ROOT_DIR)} ({stats_kb:.1f} Ko)")
     return 0

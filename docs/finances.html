@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CC du Sud-Artois — AC &amp; Financement des travaux (2010–2025)</title>
+  <link rel="stylesheet" href="style.css?v=8" />
+</head>
+<body class="finances-body">
+  <div class="finances-shell">
+    <!-- Bandeau supérieur identique -->
+    <header class="topbar">
+      <div class="topbar-brand">
+        <div class="brand-title-row">
+          <h1>CC du Sud-Artois</h1>
+          <span class="badge badge-real">Balances DGFiP &amp; Sirene (2010–2025)</span>
+        </div>
+        <nav class="page-nav" aria-label="Navigation des pages">
+          <a href="index.html" class="page-nav-link">1. Carte &amp; Entreprises</a>
+          <a href="finances.html" class="page-nav-link active">2. AC &amp; Travaux</a>
+        </nav>
+      </div>
+
+      <div class="topbar-controls">
+        <label for="fin-commune-select" class="control-label">Commune analysée</label>
+        <select id="fin-commune-select" class="metric-select"></select>
+      </div>
+    </header>
+
+    <main class="finances-main">
+      <!-- En-tête de la commune sélectionnée -->
+      <section class="fin-hero">
+        <div>
+          <h2 id="fin-commune-title">—</h2>
+          <p id="fin-commune-sub" class="fin-sub">Chargement des données comptables et économiques…</p>
+        </div>
+        <a id="fin-map-link" href="index.html" class="btn-secondary">Voir sur la carte →</a>
+      </section>
+
+      <!-- 4 cartes KPI épurées -->
+      <section class="fin-kpi-grid" aria-label="Indicateurs AC et Travaux">
+        <div class="fin-kpi-card">
+          <span class="kpi-label">AC annuelle (2025)</span>
+          <strong id="fin-ac-2025" class="fin-kpi-value">—</strong>
+          <span id="fin-ac-cumul" class="fin-kpi-sub">Cumul 2017–2025 : —</span>
+        </div>
+        <div class="fin-kpi-card">
+          <span class="kpi-label">Travaux cumulés (2017–2025)</span>
+          <strong id="fin-eq-cumul" class="fin-kpi-value">—</strong>
+          <span id="fin-eq-2025" class="fin-kpi-sub">En 2025 : —</span>
+        </div>
+        <div class="fin-kpi-card fin-kpi-highlight">
+          <span class="kpi-label">Équivalent travaux financé par l'AC</span>
+          <strong id="fin-ratio-pct" class="fin-kpi-value">—</strong>
+          <span class="fin-kpi-sub">AC cumulée / Travaux cumulés (2017–2025)</span>
+        </div>
+        <div class="fin-kpi-card">
+          <span class="kpi-label">Écart AC réelle vs poids éco (2025)</span>
+          <strong id="fin-gap-2025" class="fin-kpi-value">—</strong>
+          <span id="fin-ent-2025" class="fin-kpi-sub">— établissements actifs en 2025</span>
+        </div>
+      </section>
+
+      <!-- 2 graphiques côte à côte -->
+      <section class="fin-charts-grid">
+        <article class="fin-card">
+          <div class="fin-card-header">
+            <h3>AC annuelle vs Dépenses de travaux (2010–2025)</h3>
+            <span class="fin-card-tag">Comptes DGFiP 73211 / 739211 vs 20·21·23</span>
+          </div>
+          <div class="fin-chart-wrap">
+            <canvas id="fin-chart-works"></canvas>
+          </div>
+          <p class="chart-note">
+            Barres : dépenses d'équipement directes (travaux &amp; acquisitions). Courbe : Attribution de Compensation nette perçue (+) ou versée (−).
+          </p>
+        </article>
+
+        <article class="fin-card">
+          <div class="fin-card-header">
+            <h3>AC réelle vs AC proportionnelle au poids économique (2010–2025)</h3>
+            <span class="fin-card-tag">À enveloppe globale CC constante</span>
+          </div>
+          <div class="fin-chart-wrap">
+            <canvas id="fin-chart-gap"></canvas>
+          </div>
+          <p class="chart-note">
+            Zone <span class="text-red">rouge</span> : la commune touche moins que son poids en entreprises · Zone <span class="text-green">verte</span> : elle touche davantage.
+          </p>
+        </article>
+      </section>
+
+      <!-- Tableau des 64 communes -->
+      <section class="fin-card fin-table-section">
+        <div class="fin-table-header">
+          <div>
+            <h3>Vue d'ensemble des 64 communes (2017–2025)</h3>
+            <p class="fin-sub">Cliquez sur une colonne pour trier, ou sur une commune pour afficher ses graphiques.</p>
+          </div>
+          <input
+            id="fin-search"
+            type="search"
+            class="fin-search"
+            placeholder="Rechercher une commune…"
+            aria-label="Rechercher une commune"
+          />
+        </div>
+
+        <div class="fin-table-wrap">
+          <table class="fin-table" id="fin-table">
+            <thead>
+              <tr>
+                <th data-sort="nom">Commune</th>
+                <th data-sort="actifs" class="num">Actifs 2025</th>
+                <th data-sort="evol_pct" class="num">Évol. 2010–25</th>
+                <th data-sort="ac_2025" class="num">AC 2025</th>
+                <th data-sort="ac_cumul" class="num">AC (2017–25)</th>
+                <th data-sort="eq_cumul" class="num">Travaux (2017–25)</th>
+                <th data-sort="ratio" class="num active-sort">AC / Travaux (%) ↓</th>
+              </tr>
+            </thead>
+            <tbody id="fin-tbody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <footer class="fin-method">
+        <strong>Note méthodologique :</strong> Données issues des balances comptables définitives des communes (DGFiP, <code>data.economie.gouv.fr</code>, 2010–2025, budget principal) et de la base Sirene (Insee).
+        En vertu du principe de non-affectation budgétaire, l'AC (recette de fonctionnement) n'est pas fléchée sur un chantier précis : le ratio <em>AC / Travaux</em> mesure la part des dépenses d'équipement (comptes 20, 21 et 23 hors subventions versées 204) qu'un montant équivalent à l'AC permet de couvrir sur la période 2017–2025.
+      </footer>
+    </main>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+  <script src="finances.js?v=8"></script>
+</body>
+</html>
